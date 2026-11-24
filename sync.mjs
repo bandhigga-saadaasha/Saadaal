@@ -8,11 +8,11 @@ const TZ=3*3600e3;            // waqtiga Soomaaliya/Itoobiya (GMT+3)
 const day=864e5;
 // Laba kooxood oo kala wakhti: Horyaalada (Sabti 00:00) iyo Champions League (Talaado 00:00)
 const GROUPS=[
- {id:'league',prefix:'GW',startDow:6,startNo:3,leagues:{
+ {id:'league',prefix:'GW',startDow:6,days:3,startNo:12,anchorLocal:[2026,10,21],leagues:{
    'eng.1':{name:'Premier League',must:['arsenal','manchester city','manchester united','liverpool','chelsea','brighton','tottenham']},
    'ita.1':{name:'Serie A',must:['milan','juventus','inter','roma','napoli','como','lazio','atalanta']},
    'esp.1':{name:'La Liga',must:['real madrid','barcelona','atletico madrid','real betis']}}},
- {id:'ucl',prefix:'UCL',startDow:2,startNo:1,leagues:{
+ {id:'ucl',prefix:'UCL',startDow:2,days:4,startNo:1,leagues:{
    'uefa.champions':{name:'Champions League',must:['paris saint germain','real madrid','arsenal','liverpool','manchester city','bayern','manchester united','como','inter','atletico madrid']}}}
 ];
 const FIX={'Internazionale':'Inter Milan','Bayern München':'Bayern Munich','AS Roma':'Roma'};
@@ -47,8 +47,9 @@ const known=new Map();   // dhammaan ciyaaraha la helay (natiijooyinka)
 let errs=0,okAny=0;
 
 for(const g of GROUPS){
-  const start=windowStart(g.startDow),end=start+7*day;
-  if(!gs[g.id]){gs[g.id]={anchor:start,startNo:g.startNo};await stRef.set({groups:{[g.id]:gs[g.id]}},{merge:true})}
+  const start=windowStart(g.startDow),end=start+(g.days||7)*day;
+  if(g.anchorLocal)gs[g.id]={anchor:Date.UTC(...g.anchorLocal)-TZ,startNo:g.startNo};
+  else if(!gs[g.id]){gs[g.id]={anchor:start,startNo:g.startNo};await stRef.set({groups:{[g.id]:gs[g.id]}},{merge:true})}
   const week=g.prefix+(gs[g.id].startNo+Math.round((start-gs[g.id].anchor)/(7*day)));
   const cand=[];
   for(const [slug,L] of Object.entries(g.leagues)){
@@ -82,7 +83,9 @@ if(!okAny)throw new Error('Ma jiro horyaal la soo qaadi karay');
 // Nadiifi ciyaaraha hore ee la doortay habka hore (aan lahayn 'group') ee aan weli dhicin
 for(const d of (await db.collection('fixtures').where('done','==',false).get()).docs){
   const x=d.data();
-  if(!x.group&&x.kickoff.toMillis()>Date.now()){await d.ref.delete();console.log('la tirtiray ciyaar hore:',d.id)}
+  const lEnd=windowStart(6)+3*day;   // horyaalada waxay dhammaadaan Talaado 00:00
+  const stale=!x.group||(x.group==='league'&&x.kickoff.toMillis()>=lEnd);
+  if(stale&&x.kickoff.toMillis()>Date.now()){await d.ref.delete();console.log('la tirtiray ciyaar hore:',d.id)}
 }
 
 // Natiijooyinka
