@@ -65,6 +65,7 @@ td:first-child,th:first-child{text-align:left;white-space:nowrap}.np{color:var(-
 .p0{background:#FDECEC;color:#C0392B;border-color:#F3B4AE}
 .pw{position:relative}.pw input{padding-right:48px}.eye{position:absolute;right:6px;top:4px;border:0;background:none;font-size:20px;cursor:pointer;padding:6px}
 .mv{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:10px;color:#fff;flex:none}.mv.up{background:#12b76a}.mv.dn{background:#e5484d}.mv.eq{background:#9aa3b5}
+.ptn{background:#E8F8EC;color:#1E8E4E;border:1px solid #9ADBAF;border-radius:12px;padding:10px 14px;font-weight:700;margin:0 0 10px;text-align:center}
 </style>
 </head>
 <body>
@@ -101,17 +102,21 @@ function nav(){const t=[['fans','Fans'],['vip','⭐ VIP'],['win','Winners'],['ch
 window.T=k=>{S.tab=k;S.msg='';S.ok='';draw()};
 window.P=p=>{S.per=p;draw()};
 window.M=m=>{S.mode=m;S.msg='';draw()};
-function wkOf(g){const L=S.fx.filter(f=>grp(f)===g);const n=L.find(f=>!f.done);return n?n.week:(L.length?L[L.length-1].week:null)}
-// Sabti 00:00 -> Talaado 00:00 (GMT+3) = horyaalada; Talaado 00:00 -> Sabti 00:00 = Champions League
-function activeGroup(){const d=new Date(Date.now()+3*3600e3).getUTCDay();return d>=2&&d<=5?'ucl':'league'}
-function curWeeks(){return ['league','ucl'].map(wkOf).filter(Boolean)}
+const TZ=3*3600e3,DAY=864e5,ANCH=Date.UTC(2026,10,21),wkIdx=t=>Math.floor((t+TZ-ANCH)/(7*DAY));
+// Sabti 00:00 -> Talaado 00:00, Talaado 00:00 -> Jimce 00:00, Jimce 00:00 -> Sabti 00:00 (GMT+3)
+function winNow(){const d=new Date(Date.now()+TZ),dow=d.getUTCDay(),mid=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate());let a,b;
+ if(dow===6||dow===0||dow===1){a=mid-((dow-6+7)%7)*DAY;b=a+3*DAY}else if(dow>=2&&dow<=4){a=mid-(dow-2)*DAY;b=a+3*DAY}else{a=mid;b=a+DAY}
+ return [a-TZ,b-TZ]}
+// ciyaarta natiijadeedu hal maalin ayay muuqataa
+function vis(){const [a,b]=winNow(),n=Date.now();return S.fx.filter(f=>{const k=ms(f.kickoff);return k>=a&&k<b&&(!f.done||n<k+26*3600e3)}).sort((x,y)=>ms(x.kickoff)-ms(y.kickoff))}
+function curWeeks(){const v=vis();if(v.length)return [v[0].week];const d=S.fx.filter(f=>f.done).sort((a,b)=>ms(b.kickoff)-ms(a.kickoff))[0];return d?[d.week]:[]}
 function calc(sec,F){const R={};PR().filter(p=>p.section===sec&&F[p.fx]).forEach(p=>{const f=F[p.fx],r=R[p.uid]=R[p.uid]||{u:p.uid,n:p.name,ph:ph(p),pts:0,pl:0,ex:0,ok:0};
   r.pl++;const e=p.h===f.hs&&p.a===f.as,o=Math.sign(p.h-p.a)===Math.sign(f.hs-f.as);
   if(e){r.pts+=3;r.ex++;r.ok++}else if(o){r.pts++;r.ok++}});
  return Object.values(R).sort((a,b)=>b.pts-a.pts||b.ex-a.ex)}
 function stand(sec,per){
  const cw=curWeeks(),done=S.fx.filter(f=>f.done),last=done[done.length-1],lm=last?new Date(ms(last.kickoff)).getMonth():-1;
- const F={};done.forEach(f=>{if(per==='Week'&&!cw.includes(f.week))return;if(per==='Month'&&new Date(ms(f.kickoff)).getMonth()!==lm)return;F[f.id]=f});
+ const F={};done.forEach(f=>{if(per==='Week'&&wkIdx(ms(f.kickoff))!==wkIdx(Date.now()))return;if(per==='Month'){const x=new Date(ms(f.kickoff)+TZ),y=new Date(Date.now()+TZ);if(x.getUTCMonth()!==y.getUTCMonth()||x.getUTCFullYear()!==y.getUTCFullYear())return}F[f.id]=f});
  const cur=calc(sec,F);
  // fallaadhaha: barbar dhig miiska hadda iyo miiskii ka horeeyay maalintii ugu dambeysay ee ciyaaruhu dhamaadeen
  const dk=f=>Math.floor((ms(f.kickoff)+3*36e5)/864e5),lastDay=done.length?Math.max(...done.map(dk)):0;
@@ -124,23 +129,18 @@ function pers(){return`<div class="tabs">${['Week','Month','Season'].map(x=>`<bu
 const cd=(f,s)=>s==='h'?(f.hc||f.home.slice(0,3).toUpperCase()):(f.ac||f.away.slice(0,3).toUpperCase());
 const cr=u=>u?`<img src="${u}" alt="">`:'<span class="ph"></span>';
 function mcard(f,i,mine,now){const m=mine[f.id],lk=ms(f.kickoff)-LOCK<=now,dis=m||lk,d=new Date(ms(f.kickoff)).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-  return`<div class="mc"><div class="mh"><span class="n">${String(i+1).padStart(2,'0')}</span><span>${d} · ${f.league||''}</span></div><div class="mt"><div class="tm">${cr(f.homeCrest)}<b>${f.home}</b></div><span class="vs">v</span><div class="tm r"><b>${f.away}</b>${cr(f.awayCrest)}</div></div><div class="mb"><div class="sc"><input id="h${f.id}" inputmode="numeric" maxlength="2" ${dis?'disabled':''} value="${m?m.h:''}"><b>-</b><input id="a${f.id}" inputmode="numeric" maxlength="2" ${dis?'disabled':''} value="${m?m.a:''}"></div><span class="st ${m?'s':lk?'l':''}">${m?'Saved':lk?'Closed':'Open'}</span></div></div>`}
+  return`<div class="mc"><div class="mh"><span class="n">${String(i+1).padStart(2,'0')}</span><span>${d} · ${f.league||''}${f.done?' · '+f.hs+'–'+f.as:''}</span></div><div class="mt"><div class="tm">${cr(f.homeCrest)}<b>${f.home}</b></div><span class="vs">v</span><div class="tm r"><b>${f.away}</b>${cr(f.awayCrest)}</div></div><div class="mb"><div class="sc"><input id="h${f.id}" inputmode="numeric" maxlength="2" ${dis?'disabled':''} value="${m?m.h:''}"><b>-</b><input id="a${f.id}" inputmode="numeric" maxlength="2" ${dis?'disabled':''} value="${m?m.a:''}"></div><span class="st ${m?'s':lk?'l':''}">${m?'Saved':lk?'Closed':'Open'}</span></div></div>`}
 function pitch(sec){
  const now=Date.now(),mine={};S.pr.filter(p=>p.uid===S.user.uid&&p.section===sec).forEach(p=>mine[p.fx]=p);
- let out='',open=false,any=false;
- for(const [g,title] of [['league','Leagues'],['ucl','Champions League']].filter(x=>x[0]===activeGroup())){
-  const wk=wkOf(g),L=wk?S.fx.filter(f=>grp(f)===g&&f.week===wk):[];
-  if(!L.length)continue;any=true;
-  const o=L.some(f=>!mine[f.id]&&ms(f.kickoff)-LOCK>now);if(o)open=true;
-  out+=`<div class="top"><h2 style="margin:0">${title}</h2><span class="bd">${wk} · ${o?'open':'closed'}</span></div>`+L.map((f,i)=>mcard(f,i,mine,now)).join('');
- }
- if(!any)return'<div class="card"><h2>Predictions</h2><p>This week\'s matches have not been added yet.</p></div>';
- return`<p style="color:var(--mut);margin:0 0 10px;font-size:14px">Each match locks 1 hour 30 minutes before kickoff.</p>`+out+
+ const L=vis();
+ if(!L.length)return'<div class="card"><h2>Predictions</h2><p>No upcoming matches right now. New matches are added automatically.</p></div>';
+ const open=L.some(f=>!mine[f.id]&&ms(f.kickoff)-LOCK>now);
+ return(open?'<div class="ptn">🟢 Prediction time now</div>':'')+`<div class="top"><h2 style="margin:0">Upcoming matches</h2><span class="bd">${L[0].week} · ${open?'open':'closed'}</span></div><p style="color:var(--mut);margin:0 0 10px;font-size:14px">Each match locks 1 hour 30 minutes before kickoff.</p>`+
+ L.map((f,i)=>mcard(f,i,mine,now)).join('')+
  `<p class="msg">${S.msg}</p><p class="msg ok">${S.ok}</p>${open?`<button class="btn ${sec==='vip'?'v':''}" onclick="SUB('${sec}')">Submit predictions</button><p style="font-size:13px;color:var(--mut)">Once you submit, you cannot change your predictions. Everyone can see them.</p>`:''}`}
 function pts(p,f){if(!f.done)return null;if(p.h===f.hs&&p.a===f.as)return 3;return Math.sign(p.h-p.a)===Math.sign(f.hs-f.as)?1:0}
-function boardG(sec,g,title){
- const wk=wkOf(g),L=wk?S.fx.filter(f=>grp(f)===g&&f.week===wk):[];
- if(!L.length)return'';
+function board(sec){
+ const L=vis();if(!L.length)return'';
  const preds=PR().filter(p=>p.section===sec&&L.some(f=>f.id===p.fx)),U={},PH={};
  preds.forEach(p=>{U[p.uid]=p.name;const x=ph(p);if(x)PH[p.uid]=x});
  const ids=Object.keys(U).sort((a,b)=>U[a].localeCompare(U[b]));if(!ids.length)return'';
@@ -152,15 +152,13 @@ function boardG(sec,g,title){
   const cells=ids.map(u=>{
    const p=preds.find(x=>x.uid===u&&x.fx===f.id);
    if(!p)return'<div class="bc np">No pick yet</div>';
-   const pt=pts(p,f);
-   return`<div class="bc"><b>${p.h>p.a?cd(f,'h'):p.h<p.a?cd(f,'a'):'DRAW'}</b><span>${p.h}–${p.a}</span>${pt===null?'':`<i class="pt p${pt}">${pt} pts</i>`}</div>`}).join('');
+   return`<div class="bc"><b>${p.h>p.a?cd(f,'h'):p.h<p.a?cd(f,'a'):'DRAW'}</b><span>${p.h}–${p.a}</span>${pts(p,f)===null?'':`<i class="pt p${pts(p,f)}">${pts(p,f)} pts</i>`}</div>`}).join('');
   return`<div class="bg" style="${cols}">${left}${cells}</div>`}).join('');
- return`<div class="card"><div class="top"><h2 style="margin:0">${title} · ${wk}</h2><span class="bd">Picks visible</span></div><div class="wide">${head}${rowsH}</div></div>`}
-function board(sec){const g=activeGroup();return g==='ucl'?boardG(sec,'ucl','Champions League'):boardG(sec,'league','Leagues')}
+ return`<div class="card"><div class="top"><h2 style="margin:0">Predictions · ${L[0].week}</h2><span class="bd">Picks visible</span></div><div class="wide">${head}${rowsH}</div></div>`}
 window.SUB=async sec=>{
  const now=Date.now(),cw=curWeeks(),Wr=[];
  const mine=new Set(S.pr.filter(p=>p.uid===S.user.uid&&p.section===sec).map(p=>p.fx));
- for(const f of S.fx.filter(f=>cw.includes(f.week))){
+ for(const f of vis()){
   if(mine.has(f.id)||ms(f.kickoff)-LOCK<=now)continue;
   const h=$('h'+f.id).value.trim(),a=$('a'+f.id).value.trim();
   if(!/^\d{1,2}$/.test(h)||!/^\d{1,2}$/.test(a)){S.msg='Fill in all matches (numbers only).';return draw()}

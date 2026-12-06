@@ -4,17 +4,17 @@ import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 initializeApp({credential:cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT))});
 const db=getFirestore();
 
-const TZ=3*3600e3;            // waqtiga Soomaaliya/Itoobiya (GMT+3)
+const TZ=3*3600e3;   // waqtiga GMT+3
 const day=864e5;
-// Laba kooxood oo kala wakhti: Horyaalada (Sabti 00:00) iyo Champions League (Talaado 00:00)
-const GROUPS=[
- {id:'league',prefix:'GW',startDow:6,days:3,startNo:12,anchorLocal:[2026,10,21],leagues:{
-   'eng.1':{name:'Premier League',must:['arsenal','manchester city','manchester united','liverpool','chelsea','brighton','tottenham']},
-   'ita.1':{name:'Serie A',must:['milan','juventus','inter','roma','napoli','como','lazio','atalanta']},
-   'esp.1':{name:'La Liga',must:['real madrid','barcelona','atletico madrid','real betis']}}},
- {id:'ucl',prefix:'UCL',startDow:2,days:4,startNo:1,leagues:{
-   'uefa.champions':{name:'Champions League',must:['paris saint germain','real madrid','arsenal','liverpool','manchester city','bayern','manchester united','como','inter','atletico madrid']}}}
-];
+// Horyaalada iyo Champions League: ciyaar kasta oo ay ku jirto koox ka mid ah liiska waa soo gelaysaa
+const LEAGUES={
+ 'eng.1':{name:'Premier League',must:['arsenal','manchester city','manchester united','liverpool','chelsea','brighton','tottenham']},
+ 'ita.1':{name:'Serie A',must:['milan','juventus','inter','roma','napoli','como','lazio','atalanta']},
+ 'esp.1':{name:'La Liga',must:['real madrid','barcelona','atletico madrid','real betis']},
+ 'uefa.champions':{name:'Champions League',must:['paris saint germain','real madrid','arsenal','liverpool','manchester city','bayern','manchester united','como','inter','atletico madrid']}
+};
+// GW lambarka: Sabtida 21 Nov 2026 (00:00 GMT+3) = GW12
+const GW_ANCHOR=Date.UTC(2026,10,21)-TZ, GW_START=12;
 const FIX={'Internazionale':'Inter Milan','Bayern München':'Bayern Munich','AS Roma':'Roma'};
 const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/-/g,' ');
 const fix=n=>FIX[n]||n;
@@ -34,58 +34,53 @@ function parse(e){
     homeCrest:h.team.logo||'',awayCrest:a.team.logo||'',hc:h.team.abbreviation||'',ac:a.team.abbreviation||'',
     ms:new Date(e.date).getTime(),done:e.status?.type?.completed===true,hs:parseInt(h.score),as:parseInt(a.score)};
 }
-// bilowga todobaadka (00:00 GMT+3) ee maalinta startDow
-function windowStart(startDow){
-  const loc=new Date(Date.now()+TZ),back=(loc.getUTCDay()-startDow+7)%7;
+// 00:00 GMT+3 ee maalinta dowFrom ugu dambeysay
+function lastDay(dow){
+  const loc=new Date(Date.now()+TZ),back=(loc.getUTCDay()-dow+7)%7;
   return Date.UTC(loc.getUTCFullYear(),loc.getUTCMonth(),loc.getUTCDate()-back)-TZ;
 }
+// Saddex daaqadood: Sabti->Talaado, Talaado->Jimce, Jimce->Sabti (waqtiga GMT+3)
+const dow=new Date(Date.now()+TZ).getUTCDay();
+const wStart=lastDay(6);                       // Sabtidii ugu dambeysay = bilowga todobaadka
+let start,end;
+if(dow===6||dow===0||dow===1){start=wStart;end=start+3*day}
+else if(dow>=2&&dow<=4){start=lastDay(2);end=start+3*day}
+else{start=lastDay(5);end=start+day}
+const week='GW'+(GW_START+Math.round((wStart-GW_ANCHOR)/(7*day)));
+console.log('daaqad:',week,new Date(start).toISOString(),'->',new Date(end).toISOString());
 
-const stRef=db.doc('meta/state');
-const st=(await stRef.get()).data()||{};
-const gs=st.groups||{};
-const known=new Map();   // dhammaan ciyaaraha la helay (natiijooyinka)
-let errs=0,okAny=0;
-
-for(const g of GROUPS){
-  const start=windowStart(g.startDow),end=start+(g.days||7)*day;
-  if(g.anchorLocal)gs[g.id]={anchor:Date.UTC(...g.anchorLocal)-TZ,startNo:g.startNo};
-  else if(!gs[g.id]){gs[g.id]={anchor:start,startNo:g.startNo};await stRef.set({groups:{[g.id]:gs[g.id]}},{merge:true})}
-  const week=g.prefix+(gs[g.id].startNo+Math.round((start-gs[g.id].anchor)/(7*day)));
-  const cand=[];
-  for(const [slug,L] of Object.entries(g.leagues)){
-    let n=0,ok=0;
-    for(let t=start-2*day;t<=end;t+=day){
-      try{
-        const ev=await getEvents(slug,ymd(t));ok++;
-        for(const e of ev){
-          const f=parse(e);if(!f)continue;
-          f.league=L.name;known.set(f.id,f);n++;
-          const inWin=f.ms>=start&&f.ms<end;
-          const must=L.must.some(m=>norm(f.home).includes(m)||norm(f.away).includes(m));
-          if(inWin&&must&&!cand.find(c=>c.id===f.id))cand.push(f);
-        }
-      }catch(err){errs++;console.log(L.name,ymd(t),err.message)}
-    }
-    if(ok)okAny++;
-    console.log(g.id,L.name,'events:',n,'maalmo:',ok);
+const known=new Map();let errs=0,okAny=0;const cand=new Map();
+for(const [slug,L] of Object.entries(LEAGUES)){
+  let n=0,ok=0;
+  for(let t=start-2*day;t<=end;t+=day){
+    try{
+      const ev=await getEvents(slug,ymd(t));ok++;
+      for(const e of ev){
+        const f=parse(e);if(!f)continue;
+        f.league=L.name;known.set(f.id,f);n++;
+        const must=L.must.some(m=>norm(f.home).includes(m)||norm(f.away).includes(m));
+        if(f.ms>=start&&f.ms<end&&must)cand.set(f.id,f);
+      }
+    }catch(err){errs++;console.log(L.name,ymd(t),err.message)}
   }
-  const ex=new Set((await db.collection('fixtures').where('week','==',week).get()).docs.map(d=>d.id));
-  for(const c of cand){
-    const base={home:c.home,away:c.away,homeCrest:c.homeCrest,awayCrest:c.awayCrest,hc:c.hc,ac:c.ac,
-      league:c.league,group:g.id,kickoff:Timestamp.fromMillis(c.ms),week};
-    if(!ex.has(c.id))Object.assign(base,{done:false,hs:null,as:null});
-    await db.doc('fixtures/'+c.id).set(base,{merge:true});
-  }
-  console.log(g.id,week,'- ciyaaro la kaydiyay:',cand.length);
+  if(ok)okAny++;
+  console.log(L.name,'events:',n,'maalmo:',ok);
 }
 if(!okAny)throw new Error('Ma jiro horyaal la soo qaadi karay');
 
-// Nadiifi ciyaaraha hore ee la doortay habka hore (aan lahayn 'group') ee aan weli dhicin
+const ex=new Set((await db.collection('fixtures').where('week','==',week).get()).docs.map(d=>d.id));
+for(const c of cand.values()){
+  const base={home:c.home,away:c.away,homeCrest:c.homeCrest,awayCrest:c.awayCrest,hc:c.hc,ac:c.ac,
+    league:c.league,kickoff:Timestamp.fromMillis(c.ms),week};
+  if(!ex.has(c.id))Object.assign(base,{done:false,hs:null,as:null});
+  await db.doc('fixtures/'+c.id).set(base,{merge:true});
+}
+console.log(week,'- ciyaaro la kaydiyay:',cand.size);
+
+// Nadiifi ciyaaraha mustaqbalka ee aan ku jirin daaqadda hadda (habab hore)
 for(const d of (await db.collection('fixtures').where('done','==',false).get()).docs){
-  const x=d.data();
-  const lEnd=windowStart(6)+3*day;   // horyaalada waxay dhammaadaan Talaado 00:00
-  const stale=!x.group||(x.group==='league'&&x.kickoff.toMillis()>=lEnd);
-  if(stale&&x.kickoff.toMillis()>Date.now()){await d.ref.delete();console.log('la tirtiray ciyaar hore:',d.id)}
+  const x=d.data(),k=x.kickoff.toMillis();
+  if(k>Date.now()&&(k>=end||k<start)&&!cand.has(d.id)){await d.ref.delete();console.log('la tirtiray:',d.id)}
 }
 
 // Natiijooyinka
@@ -97,7 +92,7 @@ for(const d of open){
 }
 console.log('natiijooyin la dhammeeyay:',fin);
 
-// Liiska VIP (magacyo + sawirro) si Fans looga saaro VIP-ga
+// Liiska VIP (magacyo + sawirro)
 const names=[],photos={};
 (await db.collection('vip').get()).docs.forEach(d=>{const x=d.data();if(x.name){names.push(x.name);if(x.photo)photos[x.name]=x.photo}});
 await db.doc('meta/vip').set({names,photos,updated:Timestamp.now()});
