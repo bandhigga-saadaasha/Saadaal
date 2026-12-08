@@ -1,5 +1,6 @@
 import {initializeApp,cert} from 'firebase-admin/app';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
+import {getMessaging} from 'firebase-admin/messaging';
 
 initializeApp({credential:cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT))});
 const db=getFirestore();
@@ -76,6 +77,25 @@ for(const c of cand.values()){
   await db.doc('fixtures/'+c.id).set(base,{merge:true});
 }
 console.log(week,'- ciyaaro la kaydiyay:',cand.size);
+
+// Digniin (notification) marka ciyaaro cusub la soo geliyo
+const fresh=[...cand.values()].filter(c=>!ex.has(c.id));
+if(fresh.length){
+  const toks=(await db.collection('tokens').get()).docs.map(d=>d.id);
+  if(toks.length){
+    const m=getMessaging();let sent=0;
+    for(let i=0;i<toks.length;i+=500){
+      const part=toks.slice(i,i+500);
+      const r=await m.sendEachForMulticast({tokens:part,
+        notification:{title:'🟢 Prediction time now',body:fresh.length+' new match'+(fresh.length>1?'es':'')+' added. Make your predictions!'},
+        webpush:{fcmOptions:{link:'https://bandhigga-saadaasha.github.io/Saadaal/'}}});
+      sent+=r.successCount;
+      for(let j=0;j<r.responses.length;j++){const x=r.responses[j];
+        if(!x.success&&/not-registered|invalid-registration/.test((x.error&&x.error.code)||''))await db.doc('tokens/'+part[j]).delete()}
+    }
+    console.log('notifications la diray:',sent);
+  }
+}
 
 // Nadiifi ciyaaraha mustaqbalka ee aan ku jirin daaqadda hadda (habab hore)
 for(const d of (await db.collection('fixtures').where('done','==',false).get()).docs){

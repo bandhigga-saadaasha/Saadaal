@@ -66,6 +66,7 @@ td:first-child,th:first-child{text-align:left;white-space:nowrap}.np{color:var(-
 .pw{position:relative}.pw input{padding-right:48px}.eye{position:absolute;right:6px;top:4px;border:0;background:none;font-size:20px;cursor:pointer;padding:6px}
 .mv{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:10px;color:#fff;flex:none}.mv.up{background:#12b76a}.mv.dn{background:#e5484d}.mv.eq{background:#9aa3b5}
 .ptn{background:#E8F8EC;color:#1E8E4E;border:1px solid #9ADBAF;border-radius:12px;padding:10px 14px;font-weight:700;margin:0 0 10px;text-align:center}
+.pk{margin-top:8px;font-size:13px}.pk summary{cursor:pointer;color:var(--blue);font-weight:600}.pkr{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}.pkn{display:flex;align-items:center;gap:6px}.pkn img{width:22px;height:22px;border-radius:50%;object-fit:cover}.pk0{color:var(--mut);padding:6px 0}
 </style>
 </head>
 <body>
@@ -74,7 +75,8 @@ td:first-child,th:first-child{text-align:left;white-space:nowrap}.np{color:var(-
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendPasswordResetEmail,updateProfile,signOut}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import{getFirestore,collection,getDocs,getDoc,doc,writeBatch,Timestamp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import{getFirestore,collection,getDocs,getDoc,doc,writeBatch,setDoc,Timestamp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import{getMessaging,getToken}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js";
 const app=initializeApp({apiKey:"AIzaSyDBj54IMgA_MPpTHesuRzFXwXGAOJPXzYQ",authDomain:"bandhigga-saadaasha-webb.firebaseapp.com",projectId:"bandhigga-saadaasha-webb",appId:"1:490396598591:web:37e2e2e23c2a01a60c538a"});
 const auth=getAuth(app),db=getFirestore(app);auth.languageCode='en';
 const LOCK=90*60*1000;
@@ -83,7 +85,7 @@ const PHM={'Abdi':'abdi.jpg','Ahmett97':'Ahmett97.jpg'};
 const ph=p=>(p.section==='vip'&&(S.vm.photos[p.name]||PHM[p.name]))||p.photo||'';
 const grp=f=>f.group||(f.league==='Champions League'?'ucl':'league');
 const PR=()=>S.pr.filter(p=>!(p.section==='fans'&&S.vm.names.includes(p.name)));
-let S={user:null,vip:false,photo:'',seasonDone:false,wper:'Week',vm:{names:[],photos:{}},fx:[],pr:[],champ:null,tab:'fans',per:'Season',mode:'login',msg:'',ok:''};
+let S={user:null,vip:false,photo:'',seasonDone:false,wper:'Week',vm:{names:[],photos:{}},vapid:'',fx:[],pr:[],champ:null,tab:'fans',per:'Season',mode:'login',msg:'',ok:''};
 const $=id=>document.getElementById(id);
 const ms=t=>t&&t.toMillis?t.toMillis():0;
 const nm=u=>u.displayName||u.email.split('@')[0];
@@ -91,13 +93,13 @@ async function load(){
  try{
   S.fx=(await getDocs(collection(db,'fixtures'))).docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>ms(a.kickoff)-ms(b.kickoff));
   S.pr=(await getDocs(collection(db,'predictions'))).docs.map(d=>d.data());
-  const sd=await getDoc(doc(db,'meta','state'));S.seasonDone=sd.exists()&&sd.data().seasonDone===true;const c=await getDoc(doc(db,'meta','champion'));S.champ=c.exists()?c.data():null;const vm=await getDoc(doc(db,'meta','vip'));S.vm=vm.exists()?{names:vm.data().names||[],photos:vm.data().photos||{}}:{names:[],photos:{}};
+  const sd=await getDoc(doc(db,'meta','state'));S.seasonDone=sd.exists()&&sd.data().seasonDone===true;const c=await getDoc(doc(db,'meta','champion'));S.champ=c.exists()?c.data():null;const pu=await getDoc(doc(db,'meta','push'));S.vapid=pu.exists()?(pu.data().vapid||''):'';const vm=await getDoc(doc(db,'meta','vip'));S.vm=vm.exists()?{names:vm.data().names||[],photos:vm.data().photos||{}}:{names:[],photos:{}};
   const v=await getDoc(doc(db,'vip',S.user.email.toLowerCase()));S.vip=v.exists();S.photo=v.exists()?(v.data().photo||''):'';
  }catch(e){S.msg='Could not load data: '+e.code}
  draw();
 }
 onAuthStateChanged(auth,u=>{S.user=u;S.msg='';if(u)load();else draw()});
-function nav(){const t=[['fans','Fans'],['vip','⭐ VIP'],['win','Winners'],['champ','Champion']];
+function nav(){const t=[['fans','Fans'],['vip','⭐ Elite'],['win','Winners'],['champ','Champion']];
  $('nav').innerHTML=S.user?t.map(([k,l])=>`<button class="${S.tab===k?'on':''}" onclick="T('${k}')">${l}</button>`).join(''):''}
 window.T=k=>{S.tab=k;S.msg='';S.ok='';draw()};
 window.P=p=>{S.per=p;draw()};
@@ -128,33 +130,23 @@ function rows(L,w){return L.length?L.map((r,i)=>`<div class="row ${i?'':'f'}"><d
 function pers(){return`<div class="tabs">${['Week','Month','Season'].map(x=>`<button class="${S.per===x?'on':''}" onclick="P('${x}')">${x}</button>`).join('')}</div>`}
 const cd=(f,s)=>s==='h'?(f.hc||f.home.slice(0,3).toUpperCase()):(f.ac||f.away.slice(0,3).toUpperCase());
 const cr=u=>u?`<img src="${u}" alt="">`:'<span class="ph"></span>';
-function mcard(f,i,mine,now){const m=mine[f.id],lk=ms(f.kickoff)-LOCK<=now,dis=m||lk,d=new Date(ms(f.kickoff)).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-  return`<div class="mc"><div class="mh"><span class="n">${String(i+1).padStart(2,'0')}</span><span>${d} · ${f.league||''}${f.done?' · '+f.hs+'–'+f.as:''}</span></div><div class="mt"><div class="tm">${cr(f.homeCrest)}<b>${f.home}</b></div><span class="vs">v</span><div class="tm r"><b>${f.away}</b>${cr(f.awayCrest)}</div></div><div class="mb"><div class="sc"><input id="h${f.id}" inputmode="numeric" maxlength="2" ${dis?'disabled':''} value="${m?m.h:''}"><b>-</b><input id="a${f.id}" inputmode="numeric" maxlength="2" ${dis?'disabled':''} value="${m?m.a:''}"></div><span class="st ${m?'s':lk?'l':''}">${m?'Saved':lk?'Closed':'Open'}</span></div></div>`}
-function pitch(sec){
+function picksOf(f,sec){const ps=PR().filter(p=>p.section===sec&&p.fx===f.id);
+ if(!ps.length)return'<div class="pk0">No picks yet</div>';
+ return ps.map(p=>{const pt=pts(p,f),x=ph(p);return`<div class="pkr"><span class="pkn">${x?`<img src="${x}" alt="">`:''}${p.name}</span><span><b>${p.h>p.a?cd(f,'h'):p.h<p.a?cd(f,'a'):'DRAW'}</b> ${p.h}–${p.a}</span>${pt===null?'':`<i class="pt p${pt}">${pt} pts</i>`}</div>`}).join('')}
+function mcard(f,i,mine,now,sec,ro){const m=mine[f.id],lk=ms(f.kickoff)-LOCK<=now,dis=m||lk,d=new Date(ms(f.kickoff)).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+ const pt=m&&f.done?pts(m,f):null,n=PR().filter(p=>p.section===sec&&p.fx===f.id).length;
+ const act=ro?'':`<div class="mb"><div class="sc"><input id="h${f.id}" inputmode="numeric" maxlength="2" ${dis?'disabled':''} value="${m?m.h:''}"><b>-</b><input id="a${f.id}" inputmode="numeric" maxlength="2" ${dis?'disabled':''} value="${m?m.a:''}"></div>${pt!==null?`<i class="pt p${pt}" style="font-size:14px;padding:4px 12px">${pt} pts</i>`:`<span class="st ${m?'s':lk?'l':''}">${m?'Saved':lk?'Closed':'Open'}</span>`}</div>`;
+ return`<div class="mc"><div class="mh"><span class="n">${String(i+1).padStart(2,'0')}</span><span>${d} · ${f.league||''}${f.done?' · '+f.hs+'–'+f.as:''}</span></div><div class="mt"><div class="tm">${cr(f.homeCrest)}<b>${f.home}</b></div><span class="vs">v</span><div class="tm r"><b>${f.away}</b>${cr(f.awayCrest)}</div></div>${act}<details class="pk"><summary>👥 Picks (${n})</summary>${picksOf(f,sec)}</details></div>`}
+function pitch(sec,ro){
  const now=Date.now(),mine={};S.pr.filter(p=>p.uid===S.user.uid&&p.section===sec).forEach(p=>mine[p.fx]=p);
  const L=vis();
  if(!L.length)return'<div class="card"><h2>Predictions</h2><p>No upcoming matches right now. New matches are added automatically.</p></div>';
- const open=L.some(f=>!mine[f.id]&&ms(f.kickoff)-LOCK>now);
+ const open=!ro&&L.some(f=>!mine[f.id]&&ms(f.kickoff)-LOCK>now);
  return(open?'<div class="ptn">🟢 Prediction time now</div>':'')+`<div class="top"><h2 style="margin:0">Upcoming matches</h2><span class="bd">${L[0].week} · ${open?'open':'closed'}</span></div><p style="color:var(--mut);margin:0 0 10px;font-size:14px">Each match locks 1 hour 30 minutes before kickoff.</p>`+
- L.map((f,i)=>mcard(f,i,mine,now)).join('')+
+ L.map((f,i)=>mcard(f,i,mine,now,sec,ro)).join('')+
  `<p class="msg">${S.msg}</p><p class="msg ok">${S.ok}</p>${open?`<button class="btn ${sec==='vip'?'v':''}" onclick="SUB('${sec}')">Submit predictions</button><p style="font-size:13px;color:var(--mut)">Once you submit, you cannot change your predictions. Everyone can see them.</p>`:''}`}
 function pts(p,f){if(!f.done)return null;if(p.h===f.hs&&p.a===f.as)return 3;return Math.sign(p.h-p.a)===Math.sign(f.hs-f.as)?1:0}
-function board(sec){
- const L=vis();if(!L.length)return'';
- const preds=PR().filter(p=>p.section===sec&&L.some(f=>f.id===p.fx)),U={},PH={};
- preds.forEach(p=>{U[p.uid]=p.name;const x=ph(p);if(x)PH[p.uid]=x});
- const ids=Object.keys(U).sort((a,b)=>U[a].localeCompare(U[b]));if(!ids.length)return'';
- const cols=`grid-template-columns:210px repeat(${ids.length},104px)`;
- const head=`<div class="bg" style="${cols}"><div class="bh0">FIXTURES</div>${ids.map(u=>`<div class="bh"><span class="nm">${U[u]}</span>${PH[u]?`<img src="${PH[u]}" alt="">`:`<div class="ph0">${U[u][0].toUpperCase()}</div>`}</div>`).join('')}</div>`;
- const rowsH=L.map((f,i)=>{
-  const d=new Date(ms(f.kickoff)).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-  const left=`<div class="bl"><span class="n">${String(i+1).padStart(2,'0')}</span>${cr(f.homeCrest)}<div><b>${cd(f,'h')} v ${cd(f,'a')}</b><small>${d}${f.done?' · '+f.hs+'–'+f.as:''}</small></div>${cr(f.awayCrest)}</div>`;
-  const cells=ids.map(u=>{
-   const p=preds.find(x=>x.uid===u&&x.fx===f.id);
-   if(!p)return'<div class="bc np">No pick yet</div>';
-   return`<div class="bc"><b>${p.h>p.a?cd(f,'h'):p.h<p.a?cd(f,'a'):'DRAW'}</b><span>${p.h}–${p.a}</span>${pts(p,f)===null?'':`<i class="pt p${pts(p,f)}">${pts(p,f)} pts</i>`}</div>`}).join('');
-  return`<div class="bg" style="${cols}">${left}${cells}</div>`}).join('');
- return`<div class="card"><div class="top"><h2 style="margin:0">Predictions · ${L[0].week}</h2><span class="bd">Picks visible</span></div><div class="wide">${head}${rowsH}</div></div>`}
+function board(sec){return''}
 window.SUB=async sec=>{
  const now=Date.now(),cw=curWeeks(),Wr=[];
  const mine=new Set(S.pr.filter(p=>p.uid===S.user.uid&&p.section===sec).map(p=>p.fx));
@@ -190,13 +182,13 @@ window.WP=p=>{S.wper=p;draw()};
 function draw(){
  nav();const A=$('app');
  if(!S.user){A.innerHTML=auth_();return}
- const top=`<div class="top"><div><b>${nm(S.user)}</b></div><button class="btn g" onclick="OUT()">Log out</button></div>`;
+ const top=`<div class="top"><div><b>${nm(S.user)}</b></div><div style="display:flex;gap:8px"><button class="btn g" onclick="NOTIF()">🔔</button><button class="btn g" onclick="OUT()">Log out</button></div></div>`;
  let h=top;
  if(S.tab==='vip'||S.tab==='fans'){const sec=S.tab;
-  if(sec==='vip'&&!S.vip)h+=`<div class="vip"><div class="card"><h2>⭐ VIP</h2><p>Only VIP members can make predictions here. You can view their predictions and points.</p></div>`+board(sec)+`<div class="card"><h2>Points table</h2>${pers()}${rows(stand(sec,S.per))}</div></div>`;
-  else h+=`<div class="${sec}">`+(sec==='fans'&&S.vip?'<div class="card"><h2>⭐ You are a VIP</h2><p>You cannot predict in Fans. Make your predictions in the ⭐ VIP tab.</p></div>':pitch(sec))+board(sec)+`<div class="card"><h2>Points table</h2>${pers()}${rows(stand(sec,S.per))}</div></div>`}
+  if(sec==='vip'&&!S.vip)h+=`<div class="vip"><div class="card"><h2>⭐ Elite</h2><p>Only Elite members can make predictions here. You can view their predictions and points.</p></div>`+pitch(sec,true)+`<div class="card"><h2>Points table</h2>${pers()}${rows(stand(sec,S.per))}</div></div>`;
+  else h+=`<div class="${sec}">`+(sec==='fans'&&S.vip?'<div class="card"><h2>⭐ You are an Elite member</h2><p>You cannot predict in Fans. Make your predictions in the ⭐ Elite tab.</p></div>'+pitch(sec,true):pitch(sec))+board(sec)+`<div class="card"><h2>Points table</h2>${pers()}${rows(stand(sec,S.per))}</div></div>`}
  else if(S.tab==='win'){const sec=S.wsec||'fans',per=S.wper||'Week';
-  const tog=`<div class="tabs"><button class="${sec==='fans'?'on':''}" onclick="W('fans')">Fans</button><button class="${sec==='vip'?'on':''}" onclick="W('vip')">⭐ VIP</button></div>`;
+  const tog=`<div class="tabs"><button class="${sec==='fans'?'on':''}" onclick="W('fans')">Fans</button><button class="${sec==='vip'?'on':''}" onclick="W('vip')">⭐ Elite</button></div>`;
   const rg=`<div class="tabs">${['Week','Month','Season'].map(x=>`<button class="${per===x?'on':''}" onclick="WP('${x}')">${x}</button>`).join('')}</div>`;
   const win=per!=='Season'||S.seasonDone;
   const title={Week:'Weekly winner',Month:'Monthly winner',Season:'Season winner'}[per];
@@ -204,6 +196,19 @@ function draw(){
  else h+=`<div class="card"><h2>👑 Last season's champion</h2><p>${S.champ?S.champ.name+(S.champ.season?' · '+S.champ.season:''):'Not announced yet.'}</p></div>`;
  if(S.tab!=='vip'&&S.tab!=='fans')S.msg=S.msg;
  A.innerHTML=h+(S.msg&&!['vip','fans'].includes(S.tab)?`<p class="msg">${S.msg}</p>`:'')}
+window.NOTIF=async()=>{
+ try{
+  if(!('Notification' in window)||!('serviceWorker' in navigator)){alert('Notifications are not supported in this browser. Open the site in Chrome.');return}
+  if(!S.vapid){alert('Notifications are not set up yet.');return}
+  const perm=await Notification.requestPermission();
+  if(perm!=='granted'){alert('Notifications are blocked. Allow them in your browser settings.');return}
+  const reg=await navigator.serviceWorker.register('firebase-messaging-sw.js');
+  const token=await getToken(getMessaging(app),{vapidKey:S.vapid,serviceWorkerRegistration:reg});
+  if(!token)throw new Error('no token');
+  await setDoc(doc(db,'tokens',token),{uid:S.user.uid,at:Timestamp.now()});
+  alert('Notifications enabled ✅')
+ }catch(e){alert('Could not enable notifications: '+(e.code||e.message))}
+};
 window.OUT=()=>signOut(auth);
 draw();
 </script>
